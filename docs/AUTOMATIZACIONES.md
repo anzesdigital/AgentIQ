@@ -58,3 +58,63 @@ Siempre se pueden lanzar a mano. Nunca corre la misma dos veces a la vez, y como
 ## Historial
 
 Se guardan las últimas 50 ejecuciones de cada una (disparador, duración, salida de cada paso). Los tokens de los pasos de agente cuentan en Uso.
+
+## Bucles
+
+Un bucle repite el trabajo de un agente hasta que se cumple un objetivo comprobable. Es lo que Addy Osmani llama [loop engineering](https://addyosmani.com/blog/loop-engineering/): en vez de pedirle cosas al agente turno a turno, defines el objetivo, cómo se comprueba y los topes, y el sistema se encarga del resto.
+
+Cada vuelta:
+
+1. El agente de `hacer` recibe el objetivo, el final del **archivo de estado** (lo intentado antes) y el motivo por el que no se cumplió en la vuelta anterior. Empieza con el contexto limpio: la memoria está en el disco, no en la conversación.
+2. Se **verifica**: primero el `comando` (código 0 = pasa). Si pasa, o si no hay comando, el **juez** (otro agente, nunca el que hizo el trabajo) responde `HECHO` o `SEGUIR: motivo`. Que el agente diga «hecho» no cuenta: lo que cuenta es la verificación.
+3. Se anota la vuelta en el estado (`output/bucles/<id>.md`, que puedes leer cuando quieras).
+4. Termina con `HECHO`, o al llegar a `max-vueltas` o a `max-coste`. Lo que no termina va a **Pendiente de ti** (botón arriba, con aviso de Windows).
+
+**Nunca hace commits.** Los cambios quedan sin commitear en la rama en la que esté el repo, para que los revises. Los agentes del bucle no pueden ejecutar `git commit`, `push`, `checkout`, `reset`, `stash`… (se les deniega).
+
+### En una automatización
+
+`bucle:` sustituye a `pasos:`. Se aprueba, se programa y se ve en el Taller como cualquier automatización; el robot muestra «Vuelta N/M» y el panel, el progreso y el coste.
+
+```markdown
+---
+id: tests-api
+name: Tests en verde
+cuando:
+  cada: 1d
+bucle:
+  objetivo: "Todos los tests de api pasan"
+  repo: api                 # o carpeta: …
+  descubrir:                # opcional
+    agente: dev
+    encargo: "Lista cada test que falla en api como una tarea"
+    max-tareas: 4
+  hacer: { agente: dev, modelo: normal }
+  verificar:
+    comando: npm test
+    juez: { agente: revisor, modelo: rapido }
+  paralelo: 2               # tareas a la vez, cada una en su worktree
+  preparar: npm ci          # en cada worktree nuevo
+  max-vueltas: 4
+  max-coste: 2
+permitir: [Bash]
+---
+```
+
+| Campo | Qué es |
+|---|---|
+| `objetivo` | La condición de fin, en palabras. Debe poder comprobarse. |
+| `repo` / `carpeta` | Dónde trabaja (por defecto, el directorio de trabajo). |
+| `descubrir` | Opcional. Un agente busca trabajo y lo devuelve como bloque `tareas`; cada tarea es un bucle. Si no encuentra nada, la ejecución termina como «Nada que hacer». |
+| `hacer` | El agente que trabaja (`agente`, `modelo` y `timeout` opcionales). |
+| `verificar.comando` | Comando de verificación. Si está, tiene que pasar. |
+| `verificar.juez` | Otro agente que decide `HECHO` o `SEGUIR`. Solo se le pregunta si el comando pasó, así no gasta tokens con el build en rojo. El integrado `revisor` (Vera) está hecho para esto. |
+| `paralelo` | 1-4. Con más de 1, cada tarea trabaja en su propio **worktree de git** (copia aislada con tus cambios sin commitear incluidos). Al terminar bien, su cambio se aplica sin commitear en el repo; si choca con el de otra tarea, va a Pendiente de ti con su `.patch`. |
+| `preparar` | Comando que se ejecuta en cada worktree antes de empezar (instalar dependencias). |
+| `max-vueltas` | Por tarea, 1-50 (5 por defecto). |
+| `max-coste` | Para la ejecución entera: USD con Claude, premium requests con Copilot. |
+| `estado` | Archivo de estado dentro del directorio de trabajo (por defecto `output/bucles/<id>.md`). Cada ejecución añade su sección, así la siguiente sabe qué se probó. |
+
+### Desde el chat
+
+Para algo puntual no hace falta automatización: «arregla los tests de api hasta que pase `npm test`». El Cerebro propone el bucle, tú ves el objetivo, la verificación y los topes (puedes cambiarlos) y lo lanzas. Corre en segundo plano como un trabajo encima del chat («Bucle: …» con vuelta N/M y botón Detener); al terminar, el resultado vuelve al Cerebro como el de cualquier trabajo.

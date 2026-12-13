@@ -402,3 +402,14 @@ describe('chat loops', () => {
     expect(await pending).toMatch(/no quiso/)
   })
 })
+
+describe('loop example', () => {
+  it('parses examples/automations/bucle-tests', async () => {
+    const file = join(__dirname, '..', 'examples', 'automations', 'bucle-tests', 'automation.md')
+    const spec = parseAutomationFile(await readFile(file, 'utf8'), 'bucle-tests', '/x', {
+      agentIds: new Set(['dev', 'revisor']),
+      repoNames: new Set(['api'])
+    })
+    expect(spec.loop).toMatchObject({ parallel: 2, prepare: 'npm ci', maxRounds: 4, maxCost: 2, verify: { command: 'npm test' } })
+  })
+})

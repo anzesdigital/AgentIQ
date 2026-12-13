@@ -348,7 +348,7 @@ export async function runLoop(
             timeoutMs: j.timeoutMs,
             thought: `Juzgando: ${task}`
           },
-          { allow: [], guard: gitGuard },
+          { allow: [], guard: gitGuard, extraRepos: taskPolicy.extraRepos?.map((r) => ({ ...r, write: false })) },
           deps,
           signal
         )
