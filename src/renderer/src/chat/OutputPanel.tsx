@@ -190,6 +190,18 @@ function AutomationsButton() {
   )
 }
 
+/** Opens «Pendiente de ti»: what loops could not finish. Hidden while empty. */
+function InboxButton() {
+  const count = useStore((s) => s.inbox.length)
+  const open = useStore((s) => s.setInboxOpen)
+  if (!count) return null
+  return (
+    <button type="button" className="btn-ghost" onClick={() => open(true)} title="Lo que los bucles no pudieron terminar">
+      Pendiente de ti <span className="inbox-count">{count}</span>
+    </button>
+  )
+}
+
 export function OutputPanel({ onSettings, onUsage }: { onSettings: () => void; onUsage: () => void }) {
   const messages = useStore((s) => s.messages)
   const streamText = useStore((s) => s.streamText)
@@ -241,6 +253,7 @@ export function OutputPanel({ onSettings, onUsage }: { onSettings: () => void; o
           >
             Historial
           </button>
+          <InboxButton />
           <AutomationsButton />
           <TaskTimerButton />
           <UsageButton onClick={onUsage} />

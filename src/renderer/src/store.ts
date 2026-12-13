@@ -4,7 +4,9 @@ import type {
   AppStatus,
   AutomationInfo,
   ChatMessage,
+  InboxItem,
   JobInfo,
+  LoopRequest,
   PermissionRequest,
   ThoughtEvent,
   UsageSnapshot
@@ -47,6 +49,15 @@ interface State {
   addJobAttachment(attachment: JobAttachment): void
   removeJobAttachment(id: string): void
   clearJobAttachments(): void
+  /** «Pendiente de ti»: what loops could not finish. */
+  inbox: InboxItem[]
+  inboxOpen: boolean
+  setInbox(items: InboxItem[]): void
+  setInboxOpen(open: boolean): void
+  /** Loops the brain wants to start, waiting for the user. */
+  loopRequests: LoopRequest[]
+  pushLoopRequest(req: LoopRequest): void
+  dropLoopRequest(id: string): void
   /** Automations panel open; `automationFocus` is the one shown. */
   automationsOpen: boolean
   automationFocus?: string
@@ -81,6 +92,13 @@ export const useStore = create<State>((set) => ({
   permissions: [],
   automations: [],
   automationsOpen: false,
+  inbox: [],
+  inboxOpen: false,
+  setInbox: (inbox) => set({ inbox }),
+  setInboxOpen: (inboxOpen) => set({ inboxOpen }),
+  loopRequests: [],
+  pushLoopRequest: (req) => set((s) => ({ loopRequests: [...s.loopRequests.filter((r) => r.id !== req.id), req] })),
+  dropLoopRequest: (id) => set((s) => ({ loopRequests: s.loopRequests.filter((r) => r.id !== id) })),
   setTasks: (tasks) => set({ tasks }),
   jobs: [],
   jobAttachments: [],

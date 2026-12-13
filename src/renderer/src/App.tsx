@@ -11,6 +11,8 @@ import {
   type SkinId
 } from '@shared/types'
 import { AutomationsPanel } from './automations/AutomationsPanel'
+import { InboxPanel } from './loops/InboxPanel'
+import { LoopConfirm } from './loops/LoopConfirm'
 import { playSound, useTaskbarBadge } from './badge'
 import { InputBar } from './chat/InputBar'
 import { OutputPanel } from './chat/OutputPanel'
@@ -497,6 +499,7 @@ export function App() {
   const [usageOpen, setUsageOpen] = useState(false)
   const [view, setView] = useState<View>('office')
   const automationsOpen = useStore((s) => s.automationsOpen)
+  const inboxOpen = useStore((s) => s.inboxOpen)
   useTaskbarBadge()
 
   useEffect(() => {
@@ -507,6 +510,7 @@ export function App() {
     void api.getUsage().then(s.setUsage)
     void api.getTasks().then(s.setTasks)
     void api.getAutomations().then(s.setAutomations)
+    void api.getInbox().then(s.setInbox)
     // The skin goes on <html> before the store update, so sprites repaint with its colors.
     const onStatus = (status: AppStatus): void => {
       applySkin(status.skin)
@@ -535,7 +539,10 @@ export function App() {
       api.onPermissionResolved(s.dropPermission),
       api.onJob(s.upsertJob),
       api.onTasks(s.setTasks),
-      api.onJobRemoved(s.removeJob)
+      api.onJobRemoved(s.removeJob),
+      api.onInbox(s.setInbox),
+      api.onLoopRequest(s.pushLoopRequest),
+      api.onLoopResolved(s.dropLoopRequest)
     ]
     return () => unsubscribe.forEach((off) => off())
   }, [])
@@ -552,9 +559,11 @@ export function App() {
         <InputBar />
       </div>
       <PermissionModal />
+      <LoopConfirm />
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       {usageOpen && <UsagePanel onClose={() => setUsageOpen(false)} />}
       {automationsOpen && <AutomationsPanel />}
+      {inboxOpen && <InboxPanel />}
     </div>
   )
 }

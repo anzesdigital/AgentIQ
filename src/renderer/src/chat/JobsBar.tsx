@@ -74,6 +74,11 @@ export function JobsBar() {
             >
               {job.status === 'running' ? <span className="job-spinner" aria-hidden /> : <span aria-hidden>{ICON[job.status]}</span>}
               <span className="job-chip-label">{job.label}</span>
+              {job.loop && job.status === 'running' && (
+                <span className="job-chip-loop">
+                  {job.loop.round}/{job.loop.maxRounds}
+                </span>
+              )}
               <span className="job-chip-time">{duration(job, now)}</span>
               {job.status !== 'running' && !job.consumed && <span className="job-chip-new" aria-label="resultado sin usar" />}
             </button>
@@ -154,6 +159,12 @@ function JobDetail({
         </button>
       </header>
 
+      {job.loop && (
+        <p className="job-meta">
+          Bucle: {job.loop.round} de {job.loop.maxRounds} vueltas · {job.loop.tasksDone}/{job.loop.tasksTotal} tareas
+          {job.loop.cost ? ` · coste ${job.loop.cost}` : ''} · los cambios quedan sin commitear
+        </p>
+      )}
       <div className="job-command">
         <pre>{job.command}</pre>
         <button type="button" className="btn-ghost" onClick={() => void copy()}>

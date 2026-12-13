@@ -2685,3 +2685,91 @@ button:disabled {
   font-size: 16px;
   text-decoration: none;
 }
+
+/* ---------- Loops ---------- */
+
+.inbox-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 4px;
+  padding: 0 4px;
+  background: var(--warn);
+  color: var(--ink);
+  font-weight: bold;
+  text-align: center;
+}
+
+.job-chip-loop {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.auto-loop {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 2px dashed var(--accent-2);
+}
+
+.auto-loop p {
+  margin: 0 0 4px;
+}
+
+.auto-loop-progress {
+  font-variant-numeric: tabular-nums;
+}
+
+.loop-facts {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.loop-facts li + li {
+  margin-top: 4px;
+}
+
+.loop-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.loop-caps label {
+  flex: 1 1 160px;
+}
+
+.inbox-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inbox-item {
+  padding: 10px 0;
+  border-top: 2px dashed var(--line);
+}
+
+.inbox-item header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inbox-item small {
+  color: var(--muted);
+}
+
+.inbox-item pre {
+  max-height: 160px;
+  margin: 8px 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+
+.inbox-conflicto header strong::before,
+.inbox-error header strong::before {
+  content: '✗ ';
+  color: var(--accent);
+}

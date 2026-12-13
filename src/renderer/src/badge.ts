@@ -2,12 +2,12 @@ import { useEffect } from 'react'
 import { parseOptions } from '@shared/options'
 import { useStore } from './store'
 
-/** Things waiting for the user: permission prompts plus an unanswered question. */
+/** Things waiting for the user: permission prompts, loops to confirm, the loop inbox and an unanswered question. */
 function usePendingCount(): number {
   return useStore((s) => {
     const last = s.messages.at(-1)
     const question = !s.busy && last?.role === 'brain' && parseOptions(last.text).options.length > 0
-    return s.permissions.length + (question ? 1 : 0)
+    return s.permissions.length + s.loopRequests.length + s.inbox.length + (question ? 1 : 0)
   })
 }
 

@@ -125,6 +125,33 @@ function Runs({ id, refresh }: { id: string; refresh: number }) {
   )
 }
 
+/** Goal, caps and live rounds of a `bucle:` automation. */
+function LoopBlock({ automation }: { automation: AutomationInfo }) {
+  const loop = automation.loop!
+  const p = loop.progress
+  return (
+    <div className="auto-loop">
+      <p>
+        <strong>Bucle hasta:</strong> {loop.goal}
+      </p>
+      <p className="modal-note">
+        Máximo {loop.maxRounds} vueltas por tarea{loop.maxCost !== undefined ? ` · coste máximo ${loop.maxCost}` : ''}
+        {loop.parallel > 1 ? ` · ${loop.parallel} tareas a la vez, cada una en su worktree` : ''}. Nunca hace commits: los
+        cambios quedan sin commitear en la rama actual. Lo que no termine va a «Pendiente de ti».
+      </p>
+      {p && (
+        <p className="auto-loop-progress">
+          {automation.running ? 'En marcha' : 'Última ejecución'}: {p.round} vueltas · {p.tasksDone}/{p.tasksTotal} tareas
+          {p.cost ? ` · coste ${p.cost}` : ''}
+        </p>
+      )}
+      <p className="modal-note">
+        Estado: <code>{loop.stateFile}</code>
+      </p>
+    </div>
+  )
+}
+
 function Detail({ automation, refresh }: { automation: AutomationInfo; refresh: number }) {
   const now = useNow()
   const a = automation
@@ -145,7 +172,9 @@ function Detail({ automation, refresh }: { automation: AutomationInfo; refresh: 
         ))}
       </ul>
 
-      <h4>Pasos {a.onFailure === 'seguir' ? '(si uno falla, sigue)' : '(si uno falla, para)'}</h4>
+      {a.loop && <LoopBlock automation={a} />}
+
+      <h4>{a.loop ? 'Quién hace qué' : `Pasos ${a.onFailure === 'seguir' ? '(si uno falla, sigue)' : '(si uno falla, para)'}`}</h4>
       <ol className="auto-steps">
         {a.steps.map((step, i) => (
           <li key={i}>
