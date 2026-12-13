@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Notification, type BrowserWindow } from 'electron'
-import type { ChatMessage, JobInfo, NotificationSettings, PermissionRequest } from '@shared/types'
+import { INBOX_REASONS, type ChatMessage, type InboxItem, type JobInfo, type NotificationSettings, type PermissionRequest } from '@shared/types'
 import { classifyMessage, findCustomSound, permissionAlert, shouldAlert } from './alerts'
 
 export interface NotifierDeps {
@@ -34,6 +34,21 @@ export class Notifier {
     if (job.status === 'stopped') return
     const ok = job.status === 'ok'
     void this.alert(`${ok ? '✓' : '✗'} ${job.label}`, `${ok ? 'Terminó' : 'Falló'}: ${headline}`)
+  }
+
+  /** A loop could not finish something: it waits in «Pendiente de ti». */
+  inbox(item: InboxItem): void {
+    void this.alert(`Pendiente de ti: ${item.loopName}`, `${item.task}: ${INBOX_REASONS[item.reason]}`)
+  }
+
+  /** A loop finished. */
+  loop(name: string, ok: boolean, summary: string): void {
+    void this.alert(`${ok ? '✓' : '✗'} Bucle: ${name}`, summary)
+  }
+
+  /** The brain wants to start a loop and waits for the user. */
+  loopRequest(goal: string): void {
+    void this.alert('El Cerebro quiere lanzar un bucle', goal)
   }
 
   test(): Promise<void> {

@@ -18,7 +18,7 @@ import { isInside } from './permissions'
 import { fillPlaceholders, rosterText, type AgentRecord } from './registry'
 import { decide, type PermissionGate } from './permissions'
 import { matchRule, resolvePermission, suggestRule } from './rules'
-import type { BrainProvider, RunResult, RunSink } from './providers/types'
+import type { BrainProvider, RunResult, RunSink, StartLoopArgs } from './providers/types'
 import { chooseResumeMode, estimateTokens, summaryPreamble } from './resume'
 import type { ConversationStore } from './sessions'
 import { render, templateFor } from './bubbles'
@@ -53,6 +53,8 @@ export interface BrainConfig {
   onRunUsage?(usage: { tokens: RunResult['tokens']; premium?: number; costUsd: number }): Promise<void>
   /** Background jobs (run_background); without it long commands run in the turn. */
   jobs?: Pick<JobManager, 'start' | 'statusText'>
+  /** Loops started from the chat (start_loop); the user confirms each one. */
+  loops?: { start(args: StartLoopArgs, conversationId: string, signal?: AbortSignal): Promise<string> }
 }
 
 export interface RunOptions {
@@ -317,11 +319,27 @@ export class BrainOrchestrator {
     }
   }
 
+  /** start_loop, when loops are on. */
+  private loopSink(): Pick<RunSink, 'startLoop'> {
+    const loops = this.config.loops
+    if (!loops) return {}
+    const conversationId = this.sessions.id
+    return {
+      startLoop: async (args, signal) => {
+        this.think(BRAIN_ID, 'asking', truncate(`¿Lanzo un bucle? ${args.objetivo}`))
+        const text = await loops.start(args, conversationId, signal)
+        this.think(BRAIN_ID, 'working', 'Bucle en marcha…')
+        return text
+      }
+    }
+  }
+
   private sink(providerId: BrainProvider['id']): RunSink {
     const before = this.config.beforeDelegation
     return {
       ...(before ? { beforeDelegation: (agentId: string) => before(agentId) } : {}),
       ...this.jobSink(),
+      ...this.loopSink(),
       sessionId: (id) => void this.sessions.setSessionId(providerId, id),
       textDelta: (text) => this.events.delta(text),
       agentText: (agentId, text) => {

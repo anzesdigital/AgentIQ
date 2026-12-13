@@ -9,6 +9,7 @@ import { DENIED_BY_RULE, matchRule } from '../brain/rules'
 import type { AgentRecord } from '../brain/registry'
 import { firstSentence, thoughtForTool, truncate } from '../brain/thoughts'
 import { mcpServerOf } from '../mcp'
+import type { Repo } from '../repos'
 import type { AgentStep, AutomationSpec, CommandStep } from './spec'
 
 /** Output kept per step (the end, where errors usually are). */
@@ -122,12 +123,22 @@ function fillOutput(task: string, previous: string): string {
   return task.includes('{salida}') ? task.replaceAll('{salida}', handoff || '(sin salida)') : task
 }
 
+/** What an unattended agent may do beyond the default policy. */
+export interface UnattendedPolicy {
+  /** The approved automation's `permitir` list. */
+  allow: readonly string[]
+  /** Extra writable folders for this run only (loop worktrees). */
+  extraRepos?: readonly Repo[]
+  /** Refuses tool calls before the usual policy (a string = the reason for the agent). */
+  guard?(tool: string, input: Record<string, unknown>): string | undefined
+}
+
 /**
  * A sink for an agent running unattended: nobody is there to answer, so
  * anything the policy would ask about is allowed only when the approved
  * automation lists it in `permitir`.
  */
-export function unattendedSink(spec: AutomationSpec, agent: AgentRecord, deps: RunnerDeps): RunSink {
+export function unattendedSink(policy: UnattendedPolicy, agent: AgentRecord, deps: RunnerDeps): RunSink {
   const agentId = agent.info.id
   return {
     sessionId: () => undefined,
@@ -142,14 +153,20 @@ export function unattendedSink(spec: AutomationSpec, agent: AgentRecord, deps: R
     limits: () => undefined,
     authorize: async (_id, tool, input) => {
       const config = deps.getConfig()
+      const guarded = policy.guard?.(tool, input)
+      if (guarded) {
+        deps.think(agentId, 'working', truncate(guarded))
+        return guarded
+      }
+      const extra = policy.extraRepos ?? []
       const repos = agent.spec.repos
       const decision = decide(tool, input, {
         workspaceDir: deps.workspaceDir,
         readableDirs: deps.readableDirs,
         trustedServers: deps.getMcp().trusted,
         trustedTools: deps.getMcp().trustedTools,
-        repos: config.repos,
-        allowedRepos: repos ? new Set(repos) : undefined
+        repos: [...config.repos, ...extra],
+        allowedRepos: repos ? new Set([...repos, ...extra.map((r) => r.name)]) : undefined
       })
       // The user's deny rules apply here too; the mode and allow rules do not (nobody is watching).
       if (config.permissions.deny.some((rule) => matchRule(rule, agentId, tool, input, deps.workspaceDir))) {
@@ -157,7 +174,7 @@ export function unattendedSink(spec: AutomationSpec, agent: AgentRecord, deps: R
       }
       if (decision === 'allow') return true
       if (typeof decision === 'object') return decision.deny
-      if (allowedByAutomation(tool, spec.allow)) {
+      if (allowedByAutomation(tool, policy.allow)) {
         deps.think(agentId, 'working', truncate(`Permitido por la automatización: ${tool}`))
         return true
       }
@@ -168,6 +185,71 @@ export function unattendedSink(spec: AutomationSpec, agent: AgentRecord, deps: R
   }
 }
 
+export interface AgentOnceRequest {
+  agent: string
+  /** Model tier or id for this run only. */
+  model?: string
+  prompt: string
+  timeoutMs: number
+  /** Bubble shown when it starts. */
+  thought: string
+}
+
+export interface AgentOnceResult {
+  ok: boolean
+  /** Answer (truncated), with a note when it timed out. */
+  output: string
+  /** USD (Claude) or premium requests (Copilot) this run cost. */
+  cost: number
+}
+
+/** Runs one agent unattended, with a timeout. Never throws. */
+export async function runAgentOnce(
+  req: AgentOnceRequest,
+  policy: UnattendedPolicy,
+  deps: RunnerDeps,
+  signal: AbortSignal
+): Promise<AgentOnceResult> {
+  const found = deps.getAgents().find((a) => a.info.id === req.agent)
+  if (!found) return { ok: false, output: `No existe el agente "${req.agent}".`, cost: 0 }
+  const agent: AgentRecord = req.model ? { ...found, spec: { ...found.spec, model: req.model } } : found
+  const provider = deps.getProvider()
+  const abort = new AbortController()
+  const onAbort = (): void => abort.abort()
+  if (signal.aborted) abort.abort()
+  signal.addEventListener('abort', onAbort, { once: true })
+  const timer = setTimeout(() => abort.abort(), req.timeoutMs)
+  deps.think(agent.info.id, 'thinking', truncate(req.thought))
+  try {
+    const result = await provider.runAgent(
+      {
+        agent,
+        prompt: req.prompt,
+        mcp: deps.getMcp(),
+        config: deps.getConfig(),
+        workspaceDir: deps.workspaceDir,
+        signal: abort.signal
+      },
+      unattendedSink(policy, agent, deps)
+    )
+    await deps.recordUsage?.(result.tokens, result).catch(() => undefined)
+    deps.think(agent.info.id, result.failed ? 'error' : 'done', result.failed ? 'No pude…' : '¡Listo!')
+    const timedOut = abort.signal.aborted && !signal.aborted
+    return {
+      ok: !result.failed && !abort.signal.aborted,
+      output: tail(timedOut ? `${result.text}
+Tiempo agotado (${Math.round(req.timeoutMs / 1000)} s).` : result.text),
+      cost: result.sessionCostUsd ?? result.premiumRequests ?? 0
+    }
+  } catch (err) {
+    deps.think(agent.info.id, 'error', 'No pude…')
+    return { ok: false, output: `Error: ${(err as Error).message}`, cost: 0 }
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
 async function runAgentStep(
   spec: AutomationSpec,
   step: AgentStep,
@@ -175,42 +257,15 @@ async function runAgentStep(
   deps: RunnerDeps,
   signal: AbortSignal
 ): Promise<{ ok: boolean; output: string }> {
-  const found = deps.getAgents().find((a) => a.info.id === step.agent)
-  if (!found) return { ok: false, output: `No existe el agente "${step.agent}".` }
-  const agent: AgentRecord = step.model ? { ...found, spec: { ...found.spec, model: step.model } } : found
-  const provider = deps.getProvider()
-  const abort = new AbortController()
-  const onAbort = (): void => abort.abort()
-  signal.addEventListener('abort', onAbort, { once: true })
-  const timer = setTimeout(() => abort.abort(), step.timeoutMs)
-  const prompt = `${fillOutput(step.task, previous)}\n\n(Encargo de la automatización «${spec.name}». Nadie revisa tu respuesta en directo: no hagas preguntas, haz lo que puedas y di qué falta.)`
-  deps.think(agent.info.id, 'thinking', truncate(`Encargo automático: ${step.task}`))
-  try {
-    const result = await provider.runAgent(
-      {
-        agent,
-        prompt,
-        mcp: deps.getMcp(),
-        config: deps.getConfig(),
-        workspaceDir: deps.workspaceDir,
-        signal: abort.signal
-      },
-      unattendedSink(spec, agent, deps)
-    )
-    await deps.recordUsage?.(result.tokens, result).catch(() => undefined)
-    deps.think(agent.info.id, result.failed ? 'error' : 'done', result.failed ? 'No pude…' : '¡Listo!')
-    const timedOut = abort.signal.aborted && !signal.aborted
-    return {
-      ok: !result.failed && !abort.signal.aborted,
-      output: tail(timedOut ? `${result.text}\nTiempo agotado (${Math.round(step.timeoutMs / 1000)} s).` : result.text)
-    }
-  } catch (err) {
-    deps.think(agent.info.id, 'error', 'No pude…')
-    return { ok: false, output: `Error: ${(err as Error).message}` }
-  } finally {
-    clearTimeout(timer)
-    signal.removeEventListener('abort', onAbort)
-  }
+  const prompt = `${fillOutput(step.task, previous)}
+
+(Encargo de la automatización «${spec.name}». Nadie revisa tu respuesta en directo: no hagas preguntas, haz lo que puedas y di qué falta.)`
+  return runAgentOnce(
+    { agent: step.agent, model: step.model, prompt, timeoutMs: step.timeoutMs, thought: `Encargo automático: ${step.task}` },
+    spec,
+    deps,
+    signal
+  )
 }
 
 /** Runs every step of an automation, in order. Never throws. */

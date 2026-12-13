@@ -5,7 +5,8 @@ import {
   type AgentState,
   type AutomationInfo,
   type AutomationRun,
-  type AutomationTrigger
+  type AutomationTrigger,
+  type LoopProgress
 } from '@shared/types'
 import { baseInfo, type AutomationSpec } from './spec'
 
@@ -24,7 +25,9 @@ export type Executor = (
   trigger: AutomationTrigger,
   detail: string | undefined,
   signal: AbortSignal,
-  progress: (text: string) => void
+  progress: (text: string) => void,
+  /** Rounds and cost of a `bucle:` automation, as it goes. */
+  loopProgress?: (progress: LoopProgress) => void
 ) => Promise<AutomationRun>
 
 /** Watches a folder and calls back on changes; returns a function that stops watching. */
@@ -75,6 +78,8 @@ export class AutomationManager {
   private quietUntil = new Map<string, number>()
   private idleTimers = new Map<string, NodeJS.Timeout>()
   private running = new Map<string, AbortController>()
+  /** Last progress of each loop automation (kept after it ends). */
+  private loopProgress = new Map<string, LoopProgress>()
   private queue: Job[] = []
   private inFlight = new Set<Promise<void>>()
   private started = false
@@ -122,6 +127,8 @@ export class AutomationManager {
       }
       if (s?.lastRun) info.lastRun = s.lastRun
       if (this.ready(spec) && spec.everyMs && s?.nextRunAt) info.nextRunAt = s.nextRunAt
+      const progress = this.loopProgress.get(spec.id)
+      if (info.loop && progress) info.loop = { ...info.loop, progress }
       return info
     })
   }
@@ -270,8 +277,17 @@ export class AutomationManager {
     this.changed()
     let run: AutomationRun
     try {
-      run = await this.opts.execute(spec, job.trigger, job.detail, controller.signal, (text) =>
-        this.think(robot, 'working', text)
+      if (spec.loop) this.loopProgress.delete(id)
+      run = await this.opts.execute(
+        spec,
+        job.trigger,
+        job.detail,
+        controller.signal,
+        (text) => this.think(robot, 'working', text),
+        (progress) => {
+          this.loopProgress.set(id, progress)
+          this.changed()
+        }
       )
     } catch (err) {
       run = {

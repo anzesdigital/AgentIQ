@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
-import { isAbsolute, join, normalize } from 'node:path'
+import { join } from 'node:path'
 import matter from 'gray-matter'
 import type { AutomationInfo, AutomationStepInfo } from '@shared/types'
 import { CANONICAL_TOOLS, fillPlaceholders } from '../brain/registry'
+import { loopSummary, parseLoop, type LoopSpec } from '../loops/spec'
+import { DEFAULT_AGENT_TIMEOUT_S, DEFAULT_COMMAND_TIMEOUT_S, stringList, timeout, workspaceFolder } from './fields'
 
 /**
  * An automation is a folder with an automation.md, like an agent: no code.
@@ -53,6 +55,8 @@ export interface AutomationSpec {
   /** Runs before the brain hands a job to any of these agents. */
   beforeAgents: string[]
   steps: Step[]
+  /** A `bucle:` instead of `pasos`: repeat until a check says the goal holds. */
+  loop?: LoopSpec
   /** Tools agent steps may use without asking (canonical names or mcp__server). */
   allow: string[]
   onFailure: 'parar' | 'seguir'
@@ -74,9 +78,6 @@ export interface ParseContext {
 const ID_RE = /^[a-z][a-z0-9-]{1,31}$/
 const HEX_RE = /^#[0-9a-fA-F]{6}$/
 export const MIN_INTERVAL_MS = 60_000
-const DEFAULT_COMMAND_TIMEOUT_S = 120
-const DEFAULT_AGENT_TIMEOUT_S = 900
-const MAX_TIMEOUT_S = 3600
 const COLORS = ['#3aa6b8', '#58c98b', '#e0a03a', '#8a5ad8', '#d9659a', '#7b86b8']
 
 const UNITS: Record<string, number> = { s: 1000, m: 60_000, min: 60_000, h: 3_600_000, d: 86_400_000 }
@@ -98,33 +99,6 @@ export function formatDuration(ms: number): string {
 
 export function hashContent(content: string): string {
   return createHash('sha256').update(content).digest('hex')
-}
-
-function stringList(value: unknown, field: string): string[] {
-  if (value === undefined || value === null) return []
-  if (typeof value === 'string') return [value.trim()].filter(Boolean)
-  if (!Array.isArray(value) || value.some((t) => typeof t !== 'string')) {
-    throw new Error(`"${field}" debe ser una lista, por ejemplo [dev, tester]`)
-  }
-  return (value as string[]).map((t) => t.trim()).filter(Boolean)
-}
-
-/** A folder inside the workspace, written relative; nothing outside it. */
-function workspaceFolder(value: string, field: string): string {
-  const folder = normalize(value.replace(/\\/g, '/')).replace(/\\/g, '/').replace(/\/+$/, '')
-  if (!folder || folder === '.' || isAbsolute(value) || folder.startsWith('..')) {
-    throw new Error(`"${field}": "${value}" debe ser una carpeta dentro del directorio de trabajo (por ejemplo inbox)`)
-  }
-  return folder
-}
-
-function timeout(value: unknown, fallback: number, field: string): number {
-  if (value === undefined || value === null) return fallback * 1000
-  const n = Number(value)
-  if (!Number.isFinite(n) || n <= 0 || n > MAX_TIMEOUT_S) {
-    throw new Error(`"${field}" debe ser un número de segundos entre 1 y ${MAX_TIMEOUT_S}`)
-  }
-  return Math.round(n * 1000)
 }
 
 function parseWatch(value: unknown, repoNames: ReadonlySet<string>): WatchTarget | undefined {
@@ -218,10 +192,22 @@ export function parseAutomationFile(content: string, folderName: string, dir: st
   const unknownAgents = beforeAgents.filter((a) => !ctx.agentIds.has(a))
   if (unknownAgents.length) throw new Error(`"cuando.agente": no existe ${unknownAgents.join(', ')}`)
 
-  if (!Array.isArray(data.pasos) || data.pasos.length === 0) {
-    throw new Error('faltan "pasos" (lista de comando: … o agente: …)')
+  let loop: LoopSpec | undefined
+  let steps: Step[] = []
+  if (data.bucle !== undefined && data.pasos !== undefined) {
+    throw new Error('usa "pasos" o "bucle", no los dos')
   }
-  const steps = (data.pasos as unknown[]).map((s, i) => parseStep(s, i, ctx))
+  if (data.bucle !== undefined) {
+    loop = parseLoop(data.bucle, id, ctx)
+    const vars = ctx.vars ?? {}
+    loop.goal = fillPlaceholders(loop.goal, vars)
+    if (loop.discover) loop.discover.task = fillPlaceholders(loop.discover.task, vars)
+  } else {
+    if (!Array.isArray(data.pasos) || data.pasos.length === 0) {
+      throw new Error('faltan "pasos" (lista de comando: … o agente: …) o un "bucle"')
+    }
+    steps = (data.pasos as unknown[]).map((s, i) => parseStep(s, i, ctx))
+  }
 
   const allow = stringList(data.permitir, 'permitir')
   const badAllow = allow.filter((t) => !(CANONICAL_TOOLS as readonly string[]).includes(t) && !t.startsWith('mcp__'))
@@ -241,6 +227,7 @@ export function parseAutomationFile(content: string, folderName: string, dir: st
     watch,
     beforeAgents,
     steps,
+    ...(loop ? { loop } : {}),
     allow,
     onFailure: onFailureRaw,
     color: colorFor(id, data.sprite),
@@ -308,7 +295,22 @@ export function triggerTexts(spec: AutomationSpec): string[] {
   return out
 }
 
+function loopStepInfos(loop: LoopSpec): AutomationStepInfo[] {
+  const where = loop.repo ? `repo ${loop.repo}` : loop.folder ? `workspace/${loop.folder}` : 'workspace'
+  const out: AutomationStepInfo[] = []
+  if (loop.discover) {
+    out.push({ kind: 'agente', name: 'Descubrir', detail: loop.discover.task, where: loop.discover.agent })
+  }
+  out.push({ kind: 'agente', name: 'Hacer', detail: loop.goal, where: loop.doer.agent })
+  if (loop.verify.command) out.push({ kind: 'comando', name: 'Verificar', detail: loop.verify.command, where })
+  if (loop.verify.judge) {
+    out.push({ kind: 'agente', name: 'Juez', detail: `¿Se cumple «${loop.goal}»? HECHO o SEGUIR`, where: loop.verify.judge.agent })
+  }
+  return out
+}
+
 export function stepInfos(spec: AutomationSpec): AutomationStepInfo[] {
+  if (spec.loop) return loopStepInfos(spec.loop)
   return spec.steps.map((s) =>
     s.kind === 'comando'
       ? {
@@ -331,6 +333,18 @@ export function baseInfo(spec: AutomationSpec): Omit<AutomationInfo, 'enabled' |
     allow: spec.allow,
     onFailure: spec.onFailure,
     color: spec.color,
-    dir: spec.dir
+    dir: spec.dir,
+    ...(spec.loop
+      ? {
+          loop: {
+            goal: spec.loop.goal,
+            maxRounds: spec.loop.maxRounds,
+            ...(spec.loop.maxCost !== undefined ? { maxCost: spec.loop.maxCost } : {}),
+            parallel: spec.loop.parallel,
+            stateFile: spec.loop.stateFile,
+            summary: loopSummary(spec.loop)
+          }
+        }
+      : {})
   }
 }

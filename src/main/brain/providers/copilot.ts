@@ -21,7 +21,9 @@ import {
   type BrainProvider,
   type RunRequest,
   type RunResult,
-  type RunSink
+  type RunSink,
+  START_LOOP_DESCRIPTION,
+  type StartLoopArgs
 } from './types'
 
 const QUOTA_TIMEOUT_MS = 5000
@@ -370,6 +372,36 @@ function jobTools(sink: RunSink, translator: CopilotTranslator) {
   ]
 }
 
+/** start_loop for the brain; the user confirms each loop in the app. */
+function loopTool(sink: RunSink, translator: CopilotTranslator, signal: AbortSignal) {
+  return defineTool<StartLoopArgs>('start_loop', {
+    description: START_LOOP_DESCRIPTION,
+    parameters: {
+      type: 'object',
+      properties: {
+        objetivo: { type: 'string', description: 'Condición comprobable que debe cumplirse, p. ej. "npm test pasa en api".' },
+        agente: { type: 'string', description: 'Id del agente que hace el trabajo.' },
+        juez: { type: 'string', description: 'Id de otro agente que comprueba si se cumple (nunca el mismo).' },
+        comando: { type: 'string', description: 'Comando de verificación: código 0 = cumplido. Pon comando, juez o los dos.' },
+        repo: { type: 'string', description: 'Nombre del repo de config.json donde trabajar.' },
+        carpeta: { type: 'string', description: 'Carpeta dentro del directorio de trabajo, si no es un repo.' },
+        max_vueltas: { type: 'integer', description: 'Máximo de vueltas (por defecto 5).' },
+        max_coste: { type: 'number', description: 'Máximo de premium requests.' }
+      },
+      required: ['objetivo', 'agente']
+    },
+    skipPermission: true,
+    handler: async (args, invocation) => {
+      if (translator.ownerOf(invocation.toolCallId) !== BRAIN_ID) return 'Solo el Cerebro puede lanzar bucles.'
+      try {
+        return await sink.startLoop!(args as StartLoopArgs, signal)
+      } catch (err) {
+        return `No se pudo lanzar: ${(err as Error).message}`
+      }
+    }
+  })
+}
+
 /** The parts of a Copilot model this app reads. */
 export interface ModelInfo {
   id: string
@@ -558,8 +590,12 @@ export class CopilotProvider implements BrainProvider {
           if (ids.has(input.agentName)) await before(input.agentName)
         }
       }
+      const definitions = [
+        ...(sink.startJob ? jobTools(sink, translator) : []),
+        ...(sink.startLoop && !solo ? [loopTool(sink, translator, req.signal)] : [])
+      ]
+      if (definitions.length) options.tools = { definitions }
       if (sink.startJob) {
-        options.tools = { definitions: jobTools(sink, translator) }
         const isLong = sink.isLongCommand?.bind(sink)
         // Long builds and test suites would hold the turn (and the whole app): send them to run_background.
         if (isLong) {

@@ -27,7 +27,9 @@ import {
   type BrainProvider,
   type RunRequest,
   type RunResult,
-  type RunSink
+  type RunSink,
+  START_LOOP_DESCRIPTION,
+  startLoopShape
 } from './types'
 
 const DELEGATION_TOOLS = new Set(['Agent', 'Task'])
@@ -41,6 +43,9 @@ export const JOBS_SERVER = 'brain-jobs'
 export const RUN_BACKGROUND_TOOL = `mcp__${JOBS_SERVER}__run_background`
 export const JOB_STATUS_TOOL = `mcp__${JOBS_SERVER}__job_status`
 const JOB_TOOLS = [RUN_BACKGROUND_TOOL, JOB_STATUS_TOOL]
+/** In-process MCP server with start_loop (the brain only). */
+export const LOOPS_SERVER = 'brain-loops'
+export const START_LOOP_TOOL = `mcp__${LOOPS_SERVER}__start_loop`
 export const LONG_COMMAND_REASON =
   'Este comando tarda mucho y bloquearía la app. Si eres el Cerebro, no lo ejecutes: delega el encargo en el agente que corresponda. ' +
   'Si eres un agente, lánzalo con la herramienta ' + RUN_BACKGROUND_TOOL + ' (mismo comando, cwd = la carpeta donde se ejecuta, label corto) ' +
@@ -153,7 +158,8 @@ class ClaudeRun {
       ),
       mcpServers: {
         ...Object.fromEntries(Object.entries(req.mcp.servers).map(([name, s]) => [name, toClaudeMcp(s)])),
-        ...(jobs ? { [JOBS_SERVER]: this.jobsServer() } : {})
+        ...(jobs ? { [JOBS_SERVER]: this.jobsServer() } : {}),
+        ...(this.sink.startLoop && !this.solo ? { [LOOPS_SERVER]: this.loopsServer() } : {})
       },
       allowedTools: ['Agent', 'WebSearch', 'WebFetch', ...trusted],
       // Do not inherit the user's Claude Code settings, hooks or plugins.
@@ -166,6 +172,12 @@ class ClaudeRun {
       canUseTool: async (toolName, input, ctx) => {
         const agentId = this.toolOwners.get(ctx.toolUseID) ?? this.root
         if (toolName === JOB_STATUS_TOOL) return { behavior: 'allow', updatedInput: input }
+        // start_loop has its own confirmation window; only the brain may call it.
+        if (toolName === START_LOOP_TOOL) {
+          return agentId === BRAIN_ID
+            ? { behavior: 'allow', updatedInput: input }
+            : { behavior: 'deny', message: 'Solo el Cerebro puede lanzar bucles.' }
+        }
         // A background command is still a command: same rules and prompts as Bash.
         const asked = toolName === RUN_BACKGROUND_TOOL ? 'Bash' : toolName
         const result = await this.sink.authorize(agentId, asked, input, ctx.signal)
@@ -218,6 +230,25 @@ class ClaudeRun {
     }
     if (preToolUse.length) options.hooks = { PreToolUse: preToolUse }
     return options
+  }
+
+  /** start_loop, served in-process; the user confirms each loop. */
+  private loopsServer(): McpServerConfig {
+    const sink = this.sink
+    return createSdkMcpServer({
+      name: LOOPS_SERVER,
+      version: '1.0.0',
+      tools: [
+        tool('start_loop', START_LOOP_DESCRIPTION, startLoopShape(z), async (args) => {
+          try {
+            const text = await sink.startLoop!(args, this.req.signal)
+            return { content: [{ type: 'text' as const, text }] }
+          } catch (err) {
+            return { content: [{ type: 'text' as const, text: `No se pudo lanzar: ${(err as Error).message}` }], isError: true }
+          }
+        })
+      ]
+    })
   }
 
   /** run_background / job_status, served in-process. */

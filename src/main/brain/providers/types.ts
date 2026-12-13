@@ -67,6 +67,44 @@ export interface RunSink {
   jobStatus?(id: string): string
   /** A Bash command that must go to run_background instead. */
   isLongCommand?(command: string): boolean
+  /**
+   * The brain asks to start a loop (start_loop). The user confirms it; resolves
+   * with the text for the brain right after it starts (it runs in the background).
+   */
+  startLoop?(args: StartLoopArgs, signal?: AbortSignal): Promise<string>
+}
+
+/** start_loop arguments (same names for every provider). */
+export interface StartLoopArgs {
+  objetivo: string
+  agente: string
+  juez?: string
+  comando?: string
+  repo?: string
+  carpeta?: string
+  max_vueltas?: number
+  max_coste?: number
+}
+
+export const START_LOOP_DESCRIPTION =
+  'Lanza un bucle: un agente trabaja vuelta tras vuelta hasta que se cumple un objetivo comprobable ' +
+  '(un comando que termina sin errores y/o un agente juez distinto que responde HECHO), o hasta llegar al máximo de vueltas o de coste. ' +
+  'Úsalo cuando el usuario quiera algo «hasta que…» (hasta que pasen los tests, hasta que compile…). ' +
+  'El usuario confirma antes de que empiece. Corre en segundo plano: tras lanzarlo NO esperes ni consultes, termina tu respuesta diciendo qué has lanzado. ' +
+  'Los cambios se quedan sin commitear.'
+
+/** Zod shape of start_loop's input (zod passed in so this file stays free of runtime deps). */
+export function startLoopShape(z: typeof import('zod').z) {
+  return {
+    objetivo: z.string().describe('Condición comprobable que debe cumplirse, p. ej. "npm test pasa en api y no hay errores de lint".'),
+    agente: z.string().describe('Id del agente que hace el trabajo.'),
+    juez: z.string().optional().describe('Id de otro agente que comprueba si se cumple (nunca el mismo que hace el trabajo).'),
+    comando: z.string().optional().describe('Comando de verificación: código 0 = cumplido. Pon comando, juez o los dos.'),
+    repo: z.string().optional().describe('Nombre del repo de config.json donde trabajar.'),
+    carpeta: z.string().optional().describe('Carpeta dentro del directorio de trabajo, si no es un repo.'),
+    max_vueltas: z.number().int().optional().describe('Máximo de vueltas (por defecto 5).'),
+    max_coste: z.number().optional().describe('Coste máximo (USD con Claude, premium requests con Copilot).')
+  }
 }
 
 export interface RunResult {

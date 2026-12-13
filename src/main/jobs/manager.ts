@@ -1,6 +1,6 @@
 import { createWriteStream, mkdirSync, writeFileSync, type WriteStream } from 'node:fs'
 import { join } from 'node:path'
-import type { JobInfo, JobSettings } from '@shared/types'
+import type { JobInfo, JobSettings, LoopProgress } from '@shared/types'
 import { runCommand } from '../automations/runner'
 import { lastLines, shortLabel, summarize } from './summarize'
 
@@ -30,6 +30,8 @@ export interface JobRequest {
   command: string
   cwd: string
   label?: string
+  /** Work to run instead of `command` (a loop); gets the stop signal and an output callback. */
+  run?: (signal: AbortSignal, onData: (chunk: string) => void) => Promise<{ ok: boolean; output: string }>
 }
 
 interface Entry {
@@ -67,6 +69,7 @@ export class JobManager {
       autoContinue: settings.autoContinue,
       consumed: false
     }
+    if (req.run) info.kind = 'bucle'
     const entry: Entry = { info, abort: new AbortController(), raw: '' }
     this.jobs.set(id, entry)
 
@@ -75,11 +78,15 @@ export class JobManager {
     log.write(`$ ${req.command}\n# en ${req.cwd}\n# ${new Date(info.startedAt).toLocaleString()}\n\n`)
 
     const exec = this.deps.exec ?? runCommand
-    void exec(req.command, req.cwd, settings.timeoutMin * 60_000, entry.abort.signal, (chunk) => {
+    const onData = (chunk: string): void => {
       log?.write(chunk)
       entry.raw = (entry.raw + chunk).slice(-TAIL_BUFFER)
       this.scheduleTail(entry)
-    })
+    }
+    const work = req.run
+      ? req.run(entry.abort.signal, onData)
+      : exec(req.command, req.cwd, settings.timeoutMin * 60_000, entry.abort.signal, onData)
+    void work
       .catch((err: Error) => ({ ok: false, output: `No se pudo ejecutar: ${err.message}` }))
       .then((result) => {
         clearTimeout(entry.timer)
@@ -115,6 +122,14 @@ export class JobManager {
       entry.info.tail = lastLines(entry.raw)
       this.deps.events.update({ ...entry.info })
     }, TAIL_THROTTLE_MS)
+  }
+
+  /** Rounds and cost of a running loop job. */
+  setLoopProgress(id: string, progress: LoopProgress): void {
+    const entry = this.jobs.get(id)
+    if (!entry || entry.info.status !== 'running') return
+    entry.info.loop = progress
+    this.deps.events.update({ ...entry.info })
   }
 
   get(id: string): JobInfo | undefined {

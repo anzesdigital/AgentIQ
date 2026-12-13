@@ -197,6 +197,10 @@ export interface JobInfo {
   autoContinue: boolean
   /** Its result was already handed to the brain. */
   consumed: boolean
+  /** 'bucle' = a loop started from the chat (no command line). */
+  kind?: 'comando' | 'bucle'
+  /** Live rounds and cost of a loop job. */
+  loop?: LoopProgress
 }
 
 /** Whether the chosen provider can run, and what to do if not. */
@@ -341,11 +345,83 @@ export interface AutomationInfo {
   nextRunAt?: number
   /** Folder of its automation.md. */
   dir: string
+  /** Present when it is a `bucle:` instead of plain steps. */
+  loop?: LoopInfo
+}
+
+/** Live progress of a running loop. */
+export interface LoopProgress {
+  /** Rounds done so far (all tasks together). */
+  round: number
+  maxRounds: number
+  /** USD (Claude) or premium requests (Copilot) spent so far. */
+  cost: number
+  tasksDone: number
+  tasksTotal: number
+}
+
+export interface LoopInfo {
+  goal: string
+  maxRounds: number
+  maxCost?: number
+  parallel: number
+  /** State file, relative to the workspace. */
+  stateFile: string
+  /** One line: who, where, until what, how it is checked, caps. */
+  summary: string
+  progress?: LoopProgress
+}
+
+/** Why a loop handed something to the user. */
+export type InboxReason = 'max-vueltas' | 'max-coste' | 'conflicto' | 'error' | 'detenido'
+
+export const INBOX_REASONS: Record<InboxReason, string> = {
+  'max-vueltas': 'se acabaron las vueltas',
+  'max-coste': 'se llegó al coste máximo',
+  conflicto: 'el cambio choca con otro',
+  error: 'error',
+  detenido: 'detenido'
+}
+
+/** Something a loop could not finish: waits in «Pendiente de ti». */
+export interface InboxItem {
+  id: string
+  /** Automation id, or `chat-<n>` for a loop started from the chat. */
+  loopId: string
+  loopName: string
+  task: string
+  reason: InboxReason
+  /** Last failure or judge's reason (truncated). */
+  detail: string
+  /** Absolute path of the state file. */
+  statePath?: string
+  /** Absolute path of a patch that could not be applied. */
+  patchPath?: string
+  ts: number
+}
+
+/** A loop the brain wants to start from the chat; the user confirms it (and may lower the caps). */
+export interface LoopRequest {
+  id: string
+  goal: string
+  agent: string
+  judge?: string
+  command?: string
+  repo?: string
+  maxRounds: number
+  maxCost?: number
+  summary: string
+}
+
+export interface LoopDecision {
+  ok: boolean
+  maxRounds?: number
+  maxCost?: number
 }
 
 export interface AutomationStepResult {
   name: string
-  kind: 'comando' | 'agente'
+  kind: 'comando' | 'agente' | 'descubrir' | 'vuelta' | 'cierre'
   ok: boolean
   /** Output (truncated). */
   output: string
@@ -376,6 +452,17 @@ export interface BrainApi {
   setAutomationEnabled(id: string, enabled: boolean): Promise<void>
   runAutomation(id: string): Promise<void>
   stopAutomation(id: string): Promise<void>
+  /** «Pendiente de ti»: what loops could not finish, newest first. */
+  getInbox(): Promise<InboxItem[]>
+  onInbox(cb: (items: InboxItem[]) => void): () => void
+  dismissInbox(id: string): Promise<void>
+  /** Opens the item's state file or its patch with the system app. */
+  openInboxItem(id: string, what: 'estado' | 'parche'): Promise<void>
+  /** The brain wants to start a loop; answer with decideLoop. */
+  onLoopRequest(cb: (req: LoopRequest) => void): () => void
+  /** A loop request was answered or dropped. */
+  onLoopResolved(cb: (id: string) => void): () => void
+  decideLoop(id: string, decision: LoopDecision): Promise<void>
   getUsage(): Promise<UsageSnapshot>
   /** Reads the plan limits again without spending anything (Copilot); resolves with the new snapshot. */
   refreshUsage(): Promise<UsageSnapshot>

@@ -13,6 +13,7 @@ import {
   type ConversationState,
   type IncomingFile,
   type JobSettings,
+  type LoopDecision,
   type NotificationSettings,
   PERMISSION_MODES,
   type PermissionAnswer,
@@ -51,6 +52,10 @@ import { loadAutomations } from './automations/spec'
 import { findCustomSound, SOUND_BASENAME, SOUND_EXTENSIONS } from './alerts'
 import { Notifier } from './notifier'
 import { JobManager } from './jobs/manager'
+import { runLoopAutomation } from './loops/automation'
+import { ChatLoops } from './loops/chat'
+import { TriageInbox } from './loops/inbox'
+import type { LoopDeps } from './loops/runner'
 import { TaskStore } from './tasks'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -78,6 +83,8 @@ const soundsDir = join(home.root, 'sonidos')
 const keyFile = join(app.getPath('userData'), 'api-key.bin')
 // Full output of background jobs.
 const jobLogsDir = join(app.getPath('userData'), 'trabajos')
+// Git worktrees of loops that work on several tasks at once (removed when each task ends).
+const worktreesDir = join(app.getPath('userData'), 'worktrees')
 
 let win: BrowserWindow | undefined
 let agents: AgentRecord[] = []
@@ -88,6 +95,7 @@ let repoStatus: RepoStatus[] = []
 let apiKey: string | undefined
 let automations: AutomationManager | undefined
 let jobs: JobManager | undefined
+let loopsRef: ChatLoops | undefined
 let customSound: string | undefined
 
 const copilotProvider = new CopilotProvider()
@@ -355,46 +363,60 @@ async function main(): Promise<void> {
       .on('all', (_event, file) => onChange(file))
     return () => void watcher.close()
   }
+  // «Pendiente de ti»: what loops could not finish.
+  const inbox = new TriageInbox(join(app.getPath('userData'), 'loop-inbox.json'), (items) => send('inbox', items))
+  await inbox.load()
+  const addToInbox: LoopDeps['inbox'] = {
+    add: async (item) => {
+      const added = await inbox.add(item)
+      notifier.inbox(added)
+      return added
+    }
+  }
+  /** What an automation or a loop needs to run agents and commands unattended. */
+  const runnerDeps = (progress: (text: string) => void): LoopDeps => ({
+    workspaceDir: home.workspaceDir,
+    readableDirs: [home.agentsDir, builtinAgentsDir, home.automationsDir],
+    worktreesDir,
+    inbox: addToInbox,
+    getConfig: () => config,
+    getAgents: () => agents,
+    getMcp: () => mcp,
+    getProvider: () => providers[config.provider],
+    think,
+    progress,
+    recordUsage: async (tokens, result) => {
+      await usage.recordRun(
+        tokens,
+        result.sessionId,
+        result.sessionCostUsd,
+        false,
+        result.premiumRequests,
+        result.premiumByAgent
+      )
+      if (result.premiumAudit) {
+        await usage.addAudit({ ts: Date.now(), source: 'automatización', failed: result.failed, ...result.premiumAudit })
+      }
+      send('usage', usage.snapshot())
+    }
+  })
   automations = new AutomationManager({
     stateFile: join(app.getPath('userData'), 'automations.json'),
     runsDir: join(app.getPath('userData'), 'automation-runs'),
     watch: watchFolder,
     events: {
       changed: (list) => send('automations', list),
-      run: (run) => send('automation-run', run),
+      run: (run) => {
+        send('automation-run', run)
+        const closing = run.steps.find((s) => s.kind === 'cierre')
+        if (closing) notifier.loop(automations?.list().find((a) => a.id === run.automationId)?.name ?? run.automationId, run.ok, closing.output)
+      },
       think: (id, state, text) => think(id, state, text)
     },
-    execute: (spec, trigger, detail, signal, progress) =>
-      runAutomation(
-        spec,
-        trigger,
-        detail,
-        {
-          workspaceDir: home.workspaceDir,
-          readableDirs: [home.agentsDir, builtinAgentsDir, home.automationsDir],
-          getConfig: () => config,
-          getAgents: () => agents,
-          getMcp: () => mcp,
-          getProvider: () => providers[config.provider],
-          think,
-          progress,
-          recordUsage: async (tokens, result) => {
-            await usage.recordRun(
-              tokens,
-              result.sessionId,
-              result.sessionCostUsd,
-              false,
-              result.premiumRequests,
-              result.premiumByAgent
-            )
-            if (result.premiumAudit) {
-              await usage.addAudit({ ts: Date.now(), source: 'automatización', failed: result.failed, ...result.premiumAudit })
-            }
-            send('usage', usage.snapshot())
-          }
-        },
-        signal
-      )
+    execute: (spec, trigger, detail, signal, progress, loopProgress) =>
+      spec.loop
+        ? runLoopAutomation(spec, trigger, detail, runnerDeps(progress), signal, loopProgress)
+        : runAutomation(spec, trigger, detail, runnerDeps(progress), signal)
   })
   await automations.load()
   const manager = automations
@@ -419,6 +441,21 @@ async function main(): Promise<void> {
     }
   })
   jobs = jobManager
+  // Loops the brain starts from the chat: the user confirms each one; it runs as a job.
+  const chatLoops = new ChatLoops({
+    loopDeps: () => runnerDeps(() => undefined),
+    context: () => ({
+      agentIds: new Set(agents.filter((a) => !a.info.disabled).map((a) => a.info.id)),
+      repoNames: new Set(config.repos.map((r) => r.name))
+    }),
+    jobs: jobManager,
+    request: (req) => {
+      send('loop-request', req)
+      notifier.loopRequest(req.goal)
+    },
+    resolved: (id) => send('loop-resolved', id)
+  })
+  loopsRef = chatLoops
   const brain = new BrainOrchestrator(
     {
       workspaceDir: home.workspaceDir,
@@ -431,6 +468,7 @@ async function main(): Promise<void> {
       getProvider: () => providers[config.provider],
       usage,
       jobs: jobManager,
+      loops: chatLoops,
       // Only chat messages count for the timed task; automations do not.
       onRunUsage: (u) => taskAction(() => tasks.addRun(u)),
       beforeDelegation: (agentId) => manager.beforeDelegation(agentId),
@@ -675,6 +713,20 @@ async function main(): Promise<void> {
     const job = jobManager.get(String(id))
     if (job && isInside(job.logFile, jobLogsDir)) await shell.openPath(job.logFile)
   })
+  ipcMain.handle('loops:decide', (_e, id: string, decision: LoopDecision) => {
+    const d = (decision ?? {}) as LoopDecision
+    const clean: LoopDecision = { ok: d.ok === true }
+    if (typeof d.maxRounds === 'number') clean.maxRounds = d.maxRounds
+    if (typeof d.maxCost === 'number') clean.maxCost = d.maxCost
+    chatLoops.decide(String(id), clean)
+  })
+  ipcMain.handle('inbox:get', () => inbox.list())
+  ipcMain.handle('inbox:dismiss', (_e, id: string) => inbox.dismiss(String(id)))
+  ipcMain.handle('inbox:open', async (_e, id: string, what: 'estado' | 'parche') => {
+    const item = inbox.get(String(id))
+    const target = what === 'parche' ? item?.patchPath : item?.statePath
+    if (target && isInside(target, home.workspaceDir)) await shell.openPath(target)
+  })
   ipcMain.handle('jobs:settings', async (_e, settings: JobSettings) => {
     await updateConfigFile(home.configFile, { jobs: jobsOf(settings) })
     await reload()
@@ -748,6 +800,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('will-quit', () => {
+  loopsRef?.cancelAll()
   automations?.dispose()
   jobs?.dispose()
   void Promise.all(Object.values(providers).map((p) => p.dispose?.()))
