@@ -220,7 +220,7 @@ export function OutputPanel({ onSettings, onUsage }: { onSettings: () => void; o
     <section className="output" aria-label="Conversación">
       <header className="output-header">
         <h1>
-          Cesar Brain
+          AgentIQ
           {status && <span className="output-provider">{PROVIDERS[status.provider]}</span>}
         </h1>
         <div>

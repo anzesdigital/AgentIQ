@@ -1,4 +1,5 @@
 import { cp, mkdir, stat, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -19,9 +20,16 @@ export interface HomePaths {
   outputDir: string
 }
 
-export function defaultHomeDir(env: NodeJS.ProcessEnv = process.env): string {
-  const custom = env.CESAR_BRAIN_HOME?.trim()
-  return custom || join(homedir(), 'CesarBrain')
+/**
+ * AGENTIQ_HOME wins. Otherwise ~/AgentIQ, unless only the folder from before the
+ * rename (~/CesarBrain) exists: that one keeps being used so no data is lost.
+ */
+export function defaultHomeDir(env: NodeJS.ProcessEnv = process.env, base: string = homedir()): string {
+  const custom = (env.AGENTIQ_HOME ?? env.CESAR_BRAIN_HOME)?.trim()
+  if (custom) return custom
+  const current = join(base, 'AgentIQ')
+  const legacy = join(base, 'CesarBrain')
+  return !existsSync(current) && existsSync(legacy) ? legacy : current
 }
 
 export function homePaths(root: string): HomePaths {

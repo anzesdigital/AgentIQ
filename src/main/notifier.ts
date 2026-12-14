@@ -37,7 +37,7 @@ export class Notifier {
   }
 
   test(): Promise<void> {
-    return this.alert('Cesar Brain', 'Así se verán los avisos.', true)
+    return this.alert('AgentIQ', 'Así se verán los avisos.', true)
   }
 
   private async alert(title: string, body: string, force = false): Promise<void> {

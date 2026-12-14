@@ -1,4 +1,4 @@
-# Cesar Brain
+# AgentIQ
 
 Cerebro multi-agente de escritorio con oficina pixel art. Un Cerebro coordinador reparte el trabajo entre agentes especializados y se ve lo que piensa cada uno.
 
@@ -8,7 +8,7 @@ Cerebro multi-agente de escritorio con oficina pixel art. Un Cerebro coordinador
 
 ## Qué hay en el repo y qué no
 
-| En el repo | En tu carpeta de usuario (`%USERPROFILE%\CesarBrain`) |
+| En el repo | En tu carpeta de usuario (`%USERPROFILE%\AgentIQ`) |
 |---|---|
 | `brain/brain.md`: prompt del Cerebro | `config.json`: proveedor, tu nombre, modelos, aspecto |
 | `brain/agents/configurador`: agente que crea agentes | `agents/`: tus agentes |
@@ -17,7 +17,7 @@ Cerebro multi-agente de escritorio con oficina pixel art. Un Cerebro coordinador
 | `src/`: la app | `memory.md`: preferencias duraderas para el Cerebro |
 | | `workspace/inbox` y `workspace/output`: archivos |
 
-La carpeta de usuario se crea en el primer arranque y copia los agentes de `examples/agents`. Para usar otra ruta, define la variable de entorno `CESAR_BRAIN_HOME`.
+La carpeta de usuario se crea en el primer arranque y copia los agentes de `examples/agents`. Para usar otra ruta, define la variable de entorno `AGENTIQ_HOME`.
 
 ## Puesta en marcha
 
@@ -25,7 +25,7 @@ Requisitos: Node.js 22.12 o superior y Git.
 
 ```bash
 git clone <este repo>
-cd cesar-brain
+cd agentiq
 npm install
 npm run dev
 ```

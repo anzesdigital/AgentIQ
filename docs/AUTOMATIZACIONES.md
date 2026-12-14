@@ -2,7 +2,7 @@
 
 Una automatización es trabajo que corre solo, sin pedírselo al Cerebro: comandos (por ejemplo `git pull`) y encargos directos a un agente, encadenados. En la oficina cada una es un **robot** en la sala **Taller**; el botón **Automatizaciones** (arriba, junto a Uso) muestra la lista, sus ajustes y el historial con la salida de cada paso.
 
-Como los agentes, no son código: cada una es una carpeta con un `automation.md` dentro de `%USERPROFILE%\CesarBrain\automations`. La app vigila la carpeta.
+Como los agentes, no son código: cada una es una carpeta con un `automation.md` dentro de `%USERPROFILE%\AgentIQ\automations`. La app vigila la carpeta.
 
 La forma fácil: «crea una automatización que haga pull de main en api cada hora». Lo hace el agente integrado **automatizador** (Rob), que propone el archivo y lo escribe con tu permiso.
 

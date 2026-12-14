@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell } from 'electron'
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import chokidar from 'chokidar'
@@ -66,7 +67,14 @@ const home = homePaths(defaultHomeDir())
 // Custom notification sound (sonidos/aviso.mp3…).
 const soundsDir = join(home.root, 'sonidos')
 
-// Private app state.
+// Private app state. Electron names this folder after the app; keep using the
+// one from before the rename to AgentIQ when only that one exists.
+{
+  const appData = app.getPath('appData')
+  const current = app.getPath('userData')
+  const legacy = ['cesar-brain', 'Cesar Brain'].map((n) => join(appData, n)).find((p) => existsSync(p))
+  if (!existsSync(current) && legacy) app.setPath('userData', legacy)
+}
 const keyFile = join(app.getPath('userData'), 'api-key.bin')
 // Full output of background jobs.
 const jobLogsDir = join(app.getPath('userData'), 'trabajos')
@@ -234,7 +242,7 @@ function createWindow(): void {
     minWidth: 360,
     minHeight: 480,
     backgroundColor: '#1b1c2b',
-    title: 'Cesar Brain',
+    title: 'AgentIQ',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(here, '../preload/index.mjs'),
@@ -260,7 +268,7 @@ function createWindow(): void {
 
 async function main(): Promise<void> {
   // Windows shows toasts only for an app with an id.
-  if (process.platform === 'win32') app.setAppUserModelId('com.cesar.brain')
+  if (process.platform === 'win32') app.setAppUserModelId('com.agentiq.app')
   await app.whenReady()
   await ensureHome(home, examplesAgentsDir)
   await loadApiKey()

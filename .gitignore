@@ -3,7 +3,7 @@ out/
 dist/
 .env
 *.log
-# User data lives outside the repo (%USERPROFILE%/CesarBrain); never commit a local copy.
+# User data lives outside the repo (%USERPROFILE%/AgentIQ); never commit a local copy.
 # Rules start with / so they only match at the repo root (brain/agents must be tracked).
 /workspace/
 /agents/

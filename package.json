@@ -1,5 +1,5 @@
 {
-  "name": "cesar-brain",
+  "name": "agentiq",
   "version": "0.2.0",
   "description": "Cerebro multi-agente de escritorio con oficina pixel art",
   "main": "./out/main/index.js",
@@ -39,10 +39,10 @@
     "vite": "^8.3.8",
     "vitest": "^5.1.0"
   },
-  "author": "Cesar",
+  "author": "AgentIQ",
   "build": {
-    "appId": "com.cesar.brain",
-    "productName": "Cesar Brain",
+    "appId": "com.agentiq.app",
+    "productName": "AgentIQ",
     "directories": {
       "output": "dist"
     },

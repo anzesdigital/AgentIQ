@@ -1,6 +1,6 @@
 # Cómo se define un agente
 
-Cada agente es una carpeta con un archivo `agent.md` dentro de la carpeta de agentes del usuario (por defecto `%USERPROFILE%\CesarBrain\agents`). La app vigila esa carpeta: crear, editar o borrar un agente surte efecto al momento, sin reiniciar y sin tocar este repositorio.
+Cada agente es una carpeta con un archivo `agent.md` dentro de la carpeta de agentes del usuario (por defecto `%USERPROFILE%\AgentIQ\agents`). La app vigila esa carpeta: crear, editar o borrar un agente surte efecto al momento, sin reiniciar y sin tocar este repositorio.
 
 También se le puede pedir al Cerebro: «crea un agente que…». Lo hace el agente integrado **configurador** (`brain/agents/configurador`), que propone el archivo y lo escribe con tu permiso.
 
