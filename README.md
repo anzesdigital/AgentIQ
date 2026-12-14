@@ -8,7 +8,7 @@ Cerebro multi-agente de escritorio con oficina pixel art. Un Cerebro coordinador
 
 ## Qué hay en el repo y qué no
 
-| En el repo | En tu carpeta de usuario (`%USERPROFILE%\AgentIQ`) |
+| En el repo | En tu carpeta de usuario (`%USERPROFILE%\AgentIQ-data`) |
 |---|---|
 | `brain/brain.md`: prompt del Cerebro | `config.json`: proveedor, tu nombre, modelos, aspecto |
 | `brain/agents/configurador`: agente que crea agentes | `agents/`: tus agentes |

@@ -21,13 +21,15 @@ export interface HomePaths {
 }
 
 /**
- * AGENTIQ_HOME wins. Otherwise ~/AgentIQ, unless only the folder from before the
- * rename (~/CesarBrain) exists: that one keeps being used so no data is lost.
+ * AGENTIQ_HOME wins. Otherwise ~/AgentIQ-data, unless only the folder from before
+ * the rename (~/CesarBrain) exists: that one keeps being used so no data is lost.
+ * Not ~/AgentIQ: that is where the repo is usually cloned, and the user's data
+ * would end up mixed with the code.
  */
 export function defaultHomeDir(env: NodeJS.ProcessEnv = process.env, base: string = homedir()): string {
   const custom = (env.AGENTIQ_HOME ?? env.CESAR_BRAIN_HOME)?.trim()
   if (custom) return custom
-  const current = join(base, 'AgentIQ')
+  const current = join(base, 'AgentIQ-data')
   const legacy = join(base, 'CesarBrain')
   return !existsSync(current) && existsSync(legacy) ? legacy : current
 }
