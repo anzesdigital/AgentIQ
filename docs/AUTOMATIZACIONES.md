@@ -72,6 +72,16 @@ Cada vuelta:
 
 **Nunca hace commits.** Los cambios quedan sin commitear en la rama en la que esté el repo, para que los revises. Los agentes del bucle no pueden ejecutar `git commit`, `push`, `checkout`, `reset`, `stash`… (se les deniega).
 
+**Permisos.** Nadie responde a las preguntas de permiso de un bucle, así que lo que se permite depende de tu **modo de permisos**:
+
+| Modo | En un bucle |
+|---|---|
+| Automático / Permitir todo | 100 % autónomo: cualquier comando, archivo o MCP, salvo commits/push/cambios de rama. |
+| Aceptar ediciones | Archivos en cualquier carpeta; comandos y MCP solo si están en `permitir` o en tus reglas «Permitir siempre». |
+| Preguntar | Solo lo que ya es libre, `permitir` y tus reglas «Permitir siempre». |
+
+En todos los modos valen tus reglas de «Nunca» y los repos de solo lectura.
+
 ### En una automatización
 
 `bucle:` sustituye a `pasos:`. Se aprueba, se programa y se ve en el Taller como cualquier automatización; el robot muestra «Vuelta N/M» y el panel, el progreso y el coste.

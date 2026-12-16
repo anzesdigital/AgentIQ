@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   BRAIN_ID,
   PERMISSION_MODES,
@@ -163,6 +163,52 @@ export function PermissionModal() {
   )
 }
 
+/** Modes that let agents run commands without anyone answering: confirm before switching. */
+const RISKY_MODES: ReadonlySet<PermissionMode> = new Set(['automatico', 'todo'])
+
+function ModeWarning({ mode, onCancel, onConfirm }: { mode: PermissionMode; onCancel: () => void; onConfirm: () => void }) {
+  const cancel = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    cancel.current?.focus()
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onCancel()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onCancel])
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal" role="alertdialog" aria-labelledby="mode-warn-title" aria-describedby="mode-warn-body">
+        <h2 id="mode-warn-title">⚠ Activar «{PERMISSION_MODES[mode]}»</h2>
+        <div id="mode-warn-body">
+          <p className="inputbar-error">
+            Con este modo, los bucles trabajan 100 % solos: sus agentes pueden ejecutar <strong>cualquier comando</strong>, instalar
+            paquetes, borrar archivos y usar herramientas MCP sin preguntarte.
+          </p>
+          {mode === 'todo' && (
+            <p className="inputbar-error">
+              Además, en el chat nadie te preguntará nada: cualquier agente puede tocar cualquier archivo de tu equipo.
+            </p>
+          )}
+          <p className="modal-note">
+            Lo que sigue bloqueado: commits, push y cambios de rama en los bucles, los repos de solo lectura y tus reglas de «Nunca». Si hay
+            algo que no deba hacerse nunca (p. ej. <code>rm</code>), añádelo como regla de «Nunca» antes.
+          </p>
+        </div>
+        <div className="modal-actions">
+          <button ref={cancel} type="button" className="btn-ghost" onClick={onCancel}>
+            Cancelar
+          </button>
+          <button type="button" className="btn-primary" onClick={onConfirm}>
+            Entiendo, activar
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 const TOOL_CHOICES: { tool: string; label: string; hint: string }[] = [
   { tool: 'Bash', label: 'Comando', hint: 'Prefijo, p. ej. npm test (vacío = cualquiera)' },
   { tool: 'Write', label: 'Escribir archivos', hint: 'Carpeta, p. ej. C:\\proyectos\\web (vacío = cualquiera)' },
@@ -178,6 +224,8 @@ export function PermissionSettings() {
   const [tool, setTool] = useState('Bash')
   const [pattern, setPattern] = useState('')
   const [agent, setAgent] = useState('')
+  const [confirmMode, setConfirmMode] = useState<PermissionMode | null>(null)
+  const closeWarning = useCallback(() => setConfirmMode(null), [])
 
   if (!settings) return null
 
@@ -217,14 +265,21 @@ export function PermissionSettings() {
             key={id}
             className={`btn-ghost${settings.mode === id ? ' usage-range-on' : ''}`}
             aria-pressed={settings.mode === id}
-            onClick={() => void run(() => window.brain.setPermissionMode(id))}
+            onClick={() => {
+              if (settings.mode === id) return
+              if (RISKY_MODES.has(id)) setConfirmMode(id)
+              else void run(() => window.brain.setPermissionMode(id))
+            }}
           >
             {PERMISSION_MODES[id]}
           </button>
         ))}
       </div>
       <p className={settings.mode === 'todo' ? 'inputbar-error' : 'modal-note'}>{MODE_DETAIL[settings.mode]}</p>
-      <p className="modal-note">Las automatizaciones no usan el modo: siguen con su lista «permitir», pero sí respetan tus reglas de «Nunca».</p>
+      <p className="modal-note">
+        Los bucles siguen el modo: en Automático trabajan solos (sin commits ni push). Las automatizaciones de pasos no lo usan: siguen con su
+        lista «permitir». Todos respetan tus reglas de «Nunca».
+      </p>
 
       {(['allow', 'deny'] as const).map((k) => (
         <div key={k} className="perm-rules">
@@ -298,6 +353,17 @@ export function PermissionSettings() {
         </div>
       </div>
       {error && <p className="inputbar-error">{error}</p>}
+      {confirmMode && (
+        <ModeWarning
+          mode={confirmMode}
+          onCancel={closeWarning}
+          onConfirm={() => {
+            const next = confirmMode
+            setConfirmMode(null)
+            void run(() => window.brain.setPermissionMode(next))
+          }}
+        />
+      )}
     </section>
   )
 }

@@ -130,6 +130,16 @@ function modeAllows(mode: PermissionMode, tool: string, input: Record<string, un
   }
 }
 
+/**
+ * What the mode lets an unattended loop agent do when the base policy would
+ * ask. Nobody can answer, so `automatico` means fully autonomous here (the
+ * loop's own guard still blocks commits, push and branch changes);
+ * `ediciones` and `preguntar` keep their chat meaning.
+ */
+export function loopModeAllows(mode: PermissionMode, tool: string, input: Record<string, unknown>): boolean {
+  return mode === 'automatico' || mode === 'todo' || modeAllows(mode, tool, input)
+}
+
 export interface ResolveContext {
   agentId: string
   tool: string

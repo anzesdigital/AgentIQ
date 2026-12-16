@@ -162,6 +162,28 @@ describe('loop helpers', () => {
     expect(await sink.authorize('dev', 'Write', { file_path: join(ws, 'a.txt') })).not.toBe(true)
   })
 
+  it('follows the user permission mode: automatico runs on its own', async () => {
+    const withMode = (mode: AppConfig['permissions']['mode'], allow: AppConfig['permissions']['allow'] = []): AppConfig => ({
+      ...defaultConfig(),
+      permissions: { mode, allow, deny: [{ tool: 'Bash', pattern: 'rm' }] }
+    })
+    const loopPolicy = { allow: [], guard: gitGuard, followMode: true }
+    const auto = unattendedSink(loopPolicy, agent('dev'), deps({}, withMode('automatico')))
+    expect(await auto.authorize('dev', 'Bash', { command: 'npm install left-pad' })).toBe(true)
+    expect(await auto.authorize('dev', 'mcp__notion__search', {})).toBe(true)
+    expect(await auto.authorize('dev', 'Bash', { command: 'git push' })).toMatch(/push/)
+    expect(await auto.authorize('dev', 'Bash', { command: 'rm -rf x' })).not.toBe(true)
+
+    const ask = unattendedSink(loopPolicy, agent('dev'), deps({}, withMode('preguntar')))
+    expect(await ask.authorize('dev', 'Bash', { command: 'npm install left-pad' })).toMatch(/Automático/)
+    const remembered = unattendedSink(loopPolicy, agent('dev'), deps({}, withMode('preguntar', [{ tool: 'Bash', pattern: 'npm install' }])))
+    expect(await remembered.authorize('dev', 'Bash', { command: 'npm install left-pad' })).toBe(true)
+
+    // Plain automations keep ignoring the mode.
+    const plain = unattendedSink({ allow: [] }, agent('dev'), deps({}, withMode('automatico')))
+    expect(await plain.authorize('dev', 'Bash', { command: 'npm install left-pad' })).not.toBe(true)
+  })
+
   it('keeps state on disk across runs', async () => {
     const state = new LoopState(join(ws, 'output', 'bucles', 'x.md'))
     await state.begin('X', 'objetivo')

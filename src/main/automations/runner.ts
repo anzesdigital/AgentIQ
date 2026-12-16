@@ -1,11 +1,19 @@
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
-import type { AgentState, AutomationRun, AutomationStepResult, AutomationTrigger, TokenCount } from '@shared/types'
+import {
+  PERMISSION_MODES,
+  type AgentState,
+  type AutomationRun,
+  type AutomationStepResult,
+  type AutomationTrigger,
+  type PermissionRule,
+  type TokenCount
+} from '@shared/types'
 import type { AppConfig } from '../config'
 import type { McpCatalog } from '../mcp'
 import { decide, isInside } from '../brain/permissions'
 import type { BrainProvider, RunResult, RunSink } from '../brain/providers/types'
-import { DENIED_BY_RULE, matchRule } from '../brain/rules'
+import { DENIED_BY_RULE, loopModeAllows, matchRule } from '../brain/rules'
 import type { AgentRecord } from '../brain/registry'
 import { firstSentence, thoughtForTool, truncate } from '../brain/thoughts'
 import { mcpServerOf } from '../mcp'
@@ -131,6 +139,11 @@ export interface UnattendedPolicy {
   extraRepos?: readonly Repo[]
   /** Refuses tool calls before the usual policy (a string = the reason for the agent). */
   guard?(tool: string, input: Record<string, unknown>): string | undefined
+  /**
+   * Loops: also follow the user's permission mode and "Permitir siempre"
+   * rules (see loopModeAllows). Plain automations use only `allow`.
+   */
+  followMode?: boolean
 }
 
 /**
@@ -168,15 +181,24 @@ export function unattendedSink(policy: UnattendedPolicy, agent: AgentRecord, dep
         repos: [...config.repos, ...extra],
         allowedRepos: repos ? new Set([...repos, ...extra.map((r) => r.name)]) : undefined
       })
-      // The user's deny rules apply here too; the mode and allow rules do not (nobody is watching).
-      if (config.permissions.deny.some((rule) => matchRule(rule, agentId, tool, input, deps.workspaceDir))) {
-        return DENIED_BY_RULE
-      }
+      // The user's deny rules always apply. Mode and allow rules only for loops (followMode).
+      const matches = (rule: PermissionRule): boolean => matchRule(rule, agentId, tool, input, deps.workspaceDir)
+      if (config.permissions.deny.some(matches)) return DENIED_BY_RULE
       if (decision === 'allow') return true
       if (typeof decision === 'object') return decision.deny
       if (allowedByAutomation(tool, policy.allow)) {
         deps.think(agentId, 'working', truncate(`Permitido por la automatización: ${tool}`))
         return true
+      }
+      if (policy.followMode) {
+        if (config.permissions.allow.some(matches)) return true
+        const mode = config.permissions.mode
+        if (loopModeAllows(mode, tool, input)) {
+          deps.think(agentId, 'working', truncate(`Permitido por el modo ${PERMISSION_MODES[mode]}: ${tool}`))
+          return true
+        }
+        deps.think(agentId, 'working', truncate(`Sin permiso para ${tool}`))
+        return `Este bucle corre sin supervisión y el modo de permisos «${PERMISSION_MODES[mode]}» no deja usar ${tool}. Para que trabaje solo, pon el modo Automático, o añade ${tool} en "permitir".`
       }
       const reason = `Esta automatización corre sin supervisión y no tiene permiso para ${tool}. Si hace falta, añádelo en "permitir" de su automation.md.`
       deps.think(agentId, 'working', truncate(`Sin permiso para ${tool}`))

@@ -200,7 +200,7 @@ export async function runLoop(
 
   const state = new LoopState(statePath, now)
   await state.begin(owner.name, loop.goal)
-  const policy: UnattendedPolicy = { allow: owner.allow, guard: gitGuard }
+  const policy: UnattendedPolicy = { allow: owner.allow, guard: gitGuard, followMode: true }
 
   // 1. Discover
   if (loop.discover) {
@@ -348,7 +348,7 @@ export async function runLoop(
             timeoutMs: j.timeoutMs,
             thought: `Juzgando: ${task}`
           },
-          { allow: [], guard: gitGuard, extraRepos: taskPolicy.extraRepos?.map((r) => ({ ...r, write: false })) },
+          { allow: [], guard: gitGuard, followMode: true, extraRepos: taskPolicy.extraRepos?.map((r) => ({ ...r, write: false })) },
           deps,
           signal
         )
