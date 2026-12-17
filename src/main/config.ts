@@ -12,6 +12,7 @@ import {
   type ProviderId,
   type SkinId
 } from '@shared/types'
+import { defaultJobSettings } from '@shared/jobs'
 import { DEFAULT_RESUME_MAX_TOKENS } from './brain/resume'
 import { parseRepos, type Repo } from './repos'
 
@@ -90,20 +91,7 @@ function notificationsOf(raw: unknown): NotificationSettings {
   }
 }
 
-/** Commands that take minutes: builds and test suites. */
-export const DEFAULT_JOB_PATTERNS = [
-  String.raw`^\s*(\.[\\/])?(mvn|mvnw)(\.cmd)?\b.*\b(test|verify|install|package|integration-test)\b`,
-  String.raw`^\s*(\.[\\/])?(gradle|gradlew)(\.bat)?\b.*\b(test|build|check)\b`,
-  String.raw`^\s*(npm|pnpm|yarn)\s+(run\s+)?(test|build|e2e)\b`,
-  String.raw`^\s*(python\s+-m\s+)?pytest\b`,
-  String.raw`^\s*dotnet\s+(test|build)\b`,
-  String.raw`^\s*cargo\s+(test|build)\b`
-]
-const DEFAULT_JOB_TIMEOUT_MIN = 60
-
-export function defaultJobSettings(): JobSettings {
-  return { patterns: [...DEFAULT_JOB_PATTERNS], autoContinue: false, timeoutMin: DEFAULT_JOB_TIMEOUT_MIN }
-}
+export { DEFAULT_JOB_PATTERNS, defaultJobSettings } from '@shared/jobs'
 
 /** config.json `jobs`; bad values fall back to the defaults, invalid regexes are dropped. */
 export function jobsOf(raw: unknown): JobSettings {

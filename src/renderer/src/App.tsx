@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { defaultJobSettings } from '@shared/jobs'
 import { JobsBar } from './chat/JobsBar'
 import {
   PROVIDERS,
@@ -310,6 +311,7 @@ function JobSettingsBlock() {
   const [patterns, setPatterns] = useState(settings?.patterns.join('\n') ?? '')
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
 
   useEffect(() => {
     if (settings) setPatterns(settings.patterns.join('\n'))
@@ -344,6 +346,17 @@ function JobSettingsBlock() {
       return
     }
     void save({ patterns: list })
+  }
+  // Two clicks: the first only asks, so custom patterns are not lost by accident.
+  const reset = (): void => {
+    if (!confirmReset) {
+      setConfirmReset(true)
+      return
+    }
+    setConfirmReset(false)
+    const defaults = defaultJobSettings()
+    setPatterns(defaults.patterns.join('\n'))
+    void save(defaults)
   }
 
   return (
@@ -385,6 +398,7 @@ function JobSettingsBlock() {
             className="job-timeout"
             min={1}
             max={1440}
+            key={settings.timeoutMin}
             defaultValue={settings.timeoutMin}
             onBlur={(e) => {
               const value = Number(e.target.value)
@@ -393,6 +407,15 @@ function JobSettingsBlock() {
           />
           min
         </label>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={reset}
+          onBlur={() => setConfirmReset(false)}
+          title="Vuelve a los patrones, el límite y el modo de fábrica"
+        >
+          {confirmReset ? '¿Seguro? Pulsa otra vez' : 'Restablecer por defecto'}
+        </button>
         <button type="button" className="btn-primary" onClick={savePatterns}>
           {saved ? 'Guardado' : 'Guardar patrones'}
         </button>
